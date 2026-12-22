@@ -1,0 +1,20 @@
+services:
+  db:
+    image: pgvector/pgvector:1.0.0-pg17
+    environment:
+      POSTGRES_DB: vector_analytics
+      POSTGRES_USER: vector_analytics
+      POSTGRES_PASSWORD: ${PGVECTOR_DB_PASSWORD:?Set PGVECTOR_DB_PASSWORD before starting Docker Compose}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vector_analytics -d vector_analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  pgvector_data:

@@ -1,0 +1,399 @@
+# Team A metric specifications. See pgvector-analytics-master-brief.md, sections 4–6.
+# Field names below refer to canonical input names before database normalization.
+# Policy marked provisional needs review against Gate 0 and known-answer fixtures.
+version: 1
+reference: pgvector-analytics-master-brief.md
+common:
+  timezone: UTC
+  timestamp_input: Accept explicit offsets and convert to UTC. Reject timestamps without an offset.
+  rate: "100 * count / denominator"
+  zero_denominator: "Return unavailable with count and denominator, and omit the percentage."
+  input_coverage: "Report eligible and excluded counts and give a reason for each skipped check."
+  load_scope: "Use records and events from the same successful load."
+  evidence_policy: "Use record IDs, collection IDs and event references. Omit raw PII and matched text."
+
+metrics:
+  duplicates:
+    name: Exact text and near-vector duplicates
+    area: data_quality
+    rank: 3
+    rank_reason: Repeated content can crowd search results after the basic data checks pass.
+    reader: ML engineer or data owner
+    question: How much of each collection repeats content or embeddings?
+    entities: [record, collection]
+    window: Current load, within each collection
+    inputs: [records.collection, records.record_id, records.text, records.embedding]
+    unit: "Record count, percent of eligible records, and near-vector pair count"
+    baseline: "Zero redundant records is a reference point. Review intentional repeats with the collection owner."
+    source: Computed by Team A from stored text and vectors
+    portability: Portable with text and vectors
+    checks:
+      exact_text:
+        method: >-
+          Trim and collapse whitespace, lowercase, and group non-empty normalized text within a
+          collection. Group by hash and confirm equality of normalized text. Sum group size minus
+          one across groups. Divide by records with non-empty normalized text.
+        threshold:
+          min_group_size: 2
+        severity: {default: medium, high_rate_pct_exclusive: 5, status: provisional}
+        evidence: Example duplicate groups with record IDs only
+      near_vector:
+        method: >-
+          Compare unordered pairs of nonzero vectors of the same dimension within each collection.
+          Count each qualifying pair once and each record with a qualifying neighbor once. Divide
+          the latter count by records eligible for comparison. Report both counts at each
+          sensitivity threshold. Exclude records without a comparable peer.
+        threshold:
+          cosine_min_inclusive: 0.98
+          sensitivity: [0.95, 0.98, 0.99]
+        exact_scan:
+          max_vectors_per_collection: 5000
+          status: provisional
+          over_limit: Report the exact check as unavailable until a separately validated approach is configured.
+        severity: {default: medium, status: provisional}
+        evidence: Record ID pairs with cosine similarity
+    cost:
+      at_50k_vectors: "Text scan and grouping. Exact vector comparison is quadratic within the per-collection cap."
+      at_50m_vectors: "Stream text and group externally. Evaluate approximate neighbors or sampling and measure missed pairs."
+
+  broken_vectors:
+    name: Broken and missing vectors
+    area: data_quality
+    rank: 1
+    rank_reason: Detects unusable embeddings and keeps rejected rows visible before interpreting similarity metrics.
+    reader: ML engineer
+    question: How many inputs failed the dimension check, and which stored vectors are missing, zero, or norm outliers?
+    entities: [record, collection]
+    window: Current load
+    inputs: [records.collection, records.record_id, records.embedding]
+    optional_inputs: [load_collections.expected_dimension, load_rejections]
+    unit: "Count and percent of eligible stored records. Wrong-dimension input rejections are a separate count per load."
+    baseline: >-
+      Zero missing or zero-norm vectors in storage and zero dimension rejections at ingestion.
+      Use the declared dimension from the current load for the norm baseline. Without a
+      declaration, use the unique modal stored dimension for norms with lower confidence.
+      Skip the norm comparison if neither reference is available.
+    method: >-
+      Report missing, zero-norm and norm-outlier counts separately, plus the union of affected
+      stored records. Divide missing count by all stored records and zero-norm count by non-null
+      vectors. Divide norm-outlier count by nonzero vectors matching the reference dimension and
+      compare their L2 norms with the collection median and MAD.
+    dimension_validation:
+      stage: load
+      dimension_source: >-
+        Use the first well-formed, nonduplicate row that declares a dimension consistent with
+        its own embedding, or has a null embedding. Apply its dimension to the entire collection
+        for this load, including earlier rows. With no usable collection declaration, enforce any
+        explicit dimension on its own row and report the collection coverage gap.
+      method: >-
+        Compare the number of elements in each non-null embedding with the applicable declared
+        dimension before inserting rows. Keep null embeddings for the stored missing-vector check.
+      rejection_reason_prefix: "embedding dimension mismatch:"
+      report: >-
+        Count record rejections with the reason prefix in load_rejections for the selected run.
+        Keep this total separate from stored record rates. Report conflicting dimension declarations
+        separately when the embedding itself matches the applicable dimension.
+    threshold:
+      zero_norm: 0
+      norm_outlier:
+        robust_z_factor: 0.6745
+        robust_z_abs_min_inclusive: 3.5
+        mad_floor_absolute: 0.000001
+        mad_floor_fraction_of_median: 0.01
+        min_vectors: 5
+        status: provisional
+        formula: "abs(robust_z_factor * (norm - median) / max(MAD, mad_floor_absolute, mad_floor_fraction_of_median * median))"
+    severity: {missing: medium, zero_norm: high, wrong_dimension: high, norm_outlier: low, status: provisional}
+    confidence: {declared_dimension: 1.0, inferred_dimension: 0.7, status: provisional}
+    source: Computed by Team A from stored vectors and loader rejection reasons
+    portability: Portable with vectors and equivalent validation results
+    cost:
+      at_50k_vectors: "Linear in vector elements plus per-collection norm statistics."
+      at_50m_vectors: "Stream vectors and use a second pass or validated approximate quantiles for median and MAD."
+
+  missing_fields:
+    name: Missing or empty text and metadata
+    area: data_quality
+    rank: 2
+    rank_reason: Reveals content gaps that limit duplicate and governance coverage.
+    reader: Data owner or ML engineer
+    question: How much of each collection lacks text or metadata?
+    entities: [collection]
+    window: Current load
+    inputs: [records.collection, records.record_id, records.text]
+    optional_inputs: [records.metadata]
+    unit: Count and percent of stored records per field
+    baseline: "Zero missing values as a completeness reference. Check whether metadata is optional for the collection."
+    method: >-
+      Count null or whitespace-only text. Count null or empty metadata objects. Use all stored
+      records in the collection as the denominator for each field. The current loader represents
+      missing, null and empty metadata as an empty object, so report those cases together.
+    threshold: {min_count_inclusive: 1}
+    severity: {missing_text: medium, missing_metadata: low, status: provisional}
+    source: Computed by Team A from stored text and metadata
+    portability: Portable with text and metadata
+    cost:
+      at_50k_vectors: One scan of stored text and metadata
+      at_50m_vectors: Stream rows or aggregate by collection in the database
+
+  pii_in_text:
+    name: PII in stored text
+    area: governance
+    rank: 4
+    rank_reason: Identifies records for governance review and supplies inputs for the exposure check.
+    reader: Security or compliance owner
+    question: Which records contain text that matches a documented PII detector?
+    entities: [record, collection]
+    window: Current load
+    inputs: [records.collection, records.record_id, records.text]
+    unit: Count and percent of inspected records per PII type
+    baseline: "Use the collection's PII policy when known. Treat matches as review evidence when policy is unknown."
+    method: >-
+      Scan non-empty stored text. Count a record once per matching detector type and once in the
+      overall union. Divide by inspected records. Report detector type and record ID as evidence.
+    parameters:
+      detectors:
+        email:
+          pattern: '(?<![\w@.%+-])[a-z0-9.!#$%&*+/=?^_{|}~\x27-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+(?![\w@-]|\.[\w.-])'
+          method: Validate ASCII local-part dots and domain labels.
+        phone:
+          pattern: '(?<![\w+])(?<![0-9][ .-])(?:\+[1-9](?:[ .-]?[0-9]){6,14}|[6-9][0-9]{9})(?!\w|[ .-][0-9])'
+          method: Match Indian 10-digit candidates and plus-prefixed international formats.
+          reference: https://www.itu.int/ITU-T/recommendations/rec.aspx?rec=16273
+        aadhaar:
+          pattern: '(?<![\w+])(?<![0-9][ -])[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}(?!\w|[ -][0-9])'
+          method: Validate 12-digit candidates with Verhoeff.
+          reference: https://commons.apache.org/proper/commons-validator/apidocs/org/apache/commons/validator/routines/checkdigit/VerhoeffCheckDigit.html
+        pan:
+          pattern: '(?<!\w)[a-z]{5}[0-9]{4}[a-z](?!\w)'
+          method: Match the Indian PAN format.
+          reference: https://www.incometaxindia.gov.in/en/pan
+        payment_card:
+          pattern: '(?<![\w+])(?<![0-9][ -])[0-9](?:[ -]?[0-9]){12,18}(?!\w|[ -][0-9])'
+          method: Validate 13–19 digit candidates with Luhn.
+          reference: https://www.pcisecuritystandards.org/faqs/1137/
+    threshold: {min_matches_per_record_per_type_inclusive: 1}
+    severity: {default: medium, status: provisional}
+    confidence: {pattern_match: 0.75, status: provisional}
+    source: Team A pattern matching and validators
+    portability: Portable with text
+    cost:
+      at_50k_vectors: Linear in inspected text length
+      at_50m_vectors: Stream batches and aggregate matches without retaining matched text
+
+  age_and_staleness:
+    name: Record age and verified source staleness
+    area: governance
+    rank: 7
+    rank_reason: Helps prioritize refreshes when timestamp or lineage coverage supports the check.
+    reader: Data owner or compliance owner
+    question: Which records exceed the age policy, or differ from verified source state?
+    entities: [record, collection]
+    window: Current load as of an explicit assessment timestamp
+    inputs: [records.collection, records.record_id]
+    optional_inputs: [records.updated_at, records.created_at, records.source_status, records.source_id, records.source_version, records.indexed_source_version, source_deletion_list]
+    unit: Days, record count and percent of eligible records for each subcheck
+    baseline: Age policy for the age check and current verified source state for staleness
+    checks:
+      age:
+        method: >-
+          Use updated_at, falling back to created_at. Calculate elapsed days in UTC and report
+          median and p90. Count records strictly older than the configured limit and divide by
+          records with a usable timestamp. Report missing and future timestamps as coverage gaps.
+        threshold: {max_age_days: 365, status: provisional}
+        cli_override: --stale-days
+        severity: {default: medium, status: provisional}
+        unavailable_if: No usable record timestamps
+      source_staleness:
+        method: >-
+          Count records with a verified deleted status or a matched source-deletion entry, and
+          records whose indexed and current source versions differ. Count the union once per
+          record. Use only records with verifiable source state in the denominator.
+        parameters:
+          deleted_statuses: [deleted]
+          current_statuses: [active, current]
+          status: provisional
+        threshold: {min_verified_discrepancies_inclusive: 1}
+        severity: {source_deleted: high, version_mismatch: medium, status: provisional}
+        unavailable_if: No trustworthy source deletion status or comparable version pairs
+    source: Computed by Team A from record timestamps and verified lineage
+    portability: Portable with timestamps and source data
+    cost:
+      at_50k_vectors: One timestamp scan plus keyed source lookup where required
+      at_50m_vectors: Stream records and use a batched or indexed source join
+
+  sensitive_exposure:
+    name: Access to PII-bearing records
+    area: governance
+    rank: 6
+    rank_reason: Connects stored PII signals to observed retrievals when the log includes record IDs.
+    reader: Security or compliance owner
+    question: Which actors retrieved records flagged by a PII detector?
+    entities: [actor]
+    window: Observed log window, recorded in output
+    inputs: [pii_in_text.matches, events.collection, events.actor, events.operation, events.returned_ids]
+    optional_inputs: [events.on_behalf_of, events.actor_type, events.event_id]
+    unit: "Retrieval event count, percent of eligible retrieval events, and distinct flagged record count per actor"
+    baseline: "Zero observed events for review. Evaluate authorization using access policy when available."
+    method: >-
+      Join returned IDs to PII-flagged records on collection and record ID. For the rate, include
+      only retrieval events with complete returned IDs and inspected records, including events
+      with an explicit empty result. Count each eligible event once if any returned record
+      matches. Report observed matches from partial events as separate counts and report
+      unmatched or uninspected IDs as coverage gaps. Summarize the service account and a known
+      end user separately and avoid adding those views together.
+    parameters:
+      retrieval_operations: [query, fetch]
+    threshold: {min_exposure_events_inclusive: 1}
+    severity: {default: medium, status: provisional}
+    confidence: {complete_match: 0.75, partial_match_only: 0.55, status: provisional}
+    unavailable_if: No usable returned IDs or no PII inspection coverage
+    source: Computed by Team A from log and PII findings
+    portability: Portable with trustworthy retrieval logs and record IDs
+    cost:
+      at_50k_vectors: Scan retrieval logs and join returned IDs with inspected records
+      at_50m_vectors: Use a keyed join and batch event aggregation
+
+  actor_deviation:
+    name: Actor behavioral deviation
+    area: usage_behavior
+    rank: 5
+    rank_reason: Surfaces shifts in access patterns and gives reviewers an explained actor ranking.
+    reader: Security analyst or database owner
+    question: Which actors show unusually high or different activity compared with prior activity and peers?
+    entities: [actor]
+    window: Daily UTC buckets within the observed log window
+    inputs: [events.timestamp, events.actor, events.collection, events.operation]
+    optional_inputs: [events.records_returned, events.actor_type, events.on_behalf_of, events.event_id]
+    unit: Unitless daily deviation score and original units for each feature
+    method: >-
+      Build actor-day features, score them against supported earlier references and apply the
+      aggregation and severity rules below. Summarize collection context alongside actor findings.
+    baseline:
+      method: >-
+        Use only earlier observed days for the actor and earlier days from other actors in the
+        same peer group. Classify peers using explicit types or a configured service-account
+        list. Keep unknown actors in their own group. When end users are available, score them
+        separately from the service account. Use peers when own history is thin, with lower
+        confidence. Report insufficient baseline when neither reference is supported.
+      min_own_days: 5
+      min_peer_actor_days: 5
+      min_distinct_peers: 2
+      status: provisional
+    parameters:
+      scoring_status: provisional
+      numeric_transform: "robust_z_factor * (observed - median) / max(MAD, absolute_floor, median_floor_fraction * abs(median))"
+      robust_z_factor: 0.6745
+      median_floor_fraction: 0.1
+      count_direction: positive
+      operation_share_direction: absolute
+      absolute_mad_floors:
+        query_count: 1
+        active_hour_count: 1
+        distinct_collection_count: 1
+        operation_share: 0.05
+        total_records_returned: 1
+        records_returned_per_query: 1
+      numeric_features:
+        query_count: Queries per actor-day
+        active_hour_count: Distinct observed UTC hours
+        distinct_collection_count: Distinct collections touched per actor-day
+        operation_share: Share of each operation among actor-day events
+        total_records_returned: Sum over query events with complete count coverage that day
+        records_returned_per_query: Total returned divided by query count with complete count coverage
+      special_features:
+        unusual_hour:
+          method: "Share of today's events in UTC hours absent from the supported earlier reference, times full_share_contribution."
+          full_share_contribution: 4
+        first_observed_collection_access:
+          method: >-
+            Give the configured score if an actor touches any collection absent from its own
+            earlier access history and earlier coverage is sufficient. Record the collection and
+            supporting events. Omit this feature when coverage is insufficient.
+          score_if_observed: 2
+      collection_context:
+        event_count_mad_floor: 1
+        distinct_actor_count_mad_floor: 1
+        method: >-
+          Report daily event volume, distinct actors and operation mix against earlier days for
+          the same collection. Add a first observed access indicator with sufficient historical
+          coverage. Use the same minimum own-history requirement and report insufficient history
+          for unsupported comparisons. Collection summaries supply context to actor findings.
+      reference_weights: {own: 0.7, peer: 0.3}
+      service_accounts: []
+      contribution_clip: {min: 0, max: 10}
+      aggregation: >-
+        Blend supported own and peer scores per feature using reference_weights. Renormalize
+        when only one reference is supported. Clip directed reference scores before blending.
+        Use the largest blended contribution as the daily score. Omit unavailable features,
+        retain all available contributions, and explain the top three with values and references.
+        Treat first observed collection access as an own-history contribution.
+      risk_ranking:
+        tie_break_order: [max_daily_score_desc, flagged_days_desc, sensitive_exposure_count_desc, actor_id_asc]
+        missing_data: Report unavailable components and rank actors without a supported daily score separately.
+    threshold:
+      severity_min_inclusive: {low: 3, medium: 4, high: 6}
+      status: provisional
+    severity: Highest band reached. Scores below low produce no finding.
+    confidence: >-
+      Report reference sample sizes and the number of supporting feature contributions. Mark
+      peer-only findings as lower confidence. Validate numerical confidence on known-answer fixtures.
+    confidence_parameters:
+      own_history_base: 0.6
+      peer_only_base: 0.35
+      history_bonus_max: 0.2
+      agreement_bonus_max: 0.15
+      history_days_for_full_bonus: 20
+      supporting_features_for_full_bonus: 3
+    source: Computed by Team A from access events
+    portability: Portable with normalized logs and reliable actor attribution
+    cost:
+      at_50k_vectors: "Depends on event volume. Aggregate one pass over ordered events and score earlier-day summaries."
+      at_50m_vectors: Incrementally aggregate by day and keep rolling or indexed historical summaries
+
+  unused_records_and_collections:
+    name: Records and collections without observed use
+    area: usage_behavior
+    rank: 8
+    rank_reason: Helps identify cleanup candidates when the observation window and coverage are sufficient.
+    reader: Data owner or database owner
+    question: Which records or collections had no observed access during the covered window?
+    entities: [record, collection]
+    window: Explicit observation start and end with documented logging coverage
+    inputs: [records.collection, records.record_id, events.collection, events.timestamp, events.operation]
+    optional_inputs: [events.returned_ids, records.created_at]
+    unit: "Count and percent of eligible records and collections, reported separately"
+    baseline: "Zero observed uses in the stated covered window triggers review for an eligible entity."
+    method: >-
+      At record level, join retrieval results by collection and record ID. Count eligible
+      records with no observed returns. At collection level, count eligible collections with
+      zero observed collection events. Divide each count by its covered eligible population.
+      Establish which entities existed during the observation window when that information
+      is available, and report eligibility gaps separately. If presence during the window is
+      unverified, report zero observed accesses descriptively and omit an unused finding.
+    parameters:
+      retrieval_operations_from: sensitive_exposure.parameters.retrieval_operations
+      record_coverage: Requires complete-enough retrieval logging with usable returned IDs.
+      collection_coverage: Requires complete-enough collection logging for the stated operation scope.
+      coverage_file: --log-coverage
+      window_bounds: Start inclusive, end exclusive, normalized to UTC
+      record_eligibility: Collection confirmed present at window start and record created_at at or before start
+      collection_eligibility: Explicitly confirmed present at window start
+    threshold: {observed_access_count: 0}
+    severity: {default: low, status: provisional}
+    unavailable_if: >-
+      Skip the affected level if its coverage is incomplete, or if the relevant observation window
+      is unknown. Collection event counts can still be reported descriptively with limited coverage.
+    source: Computed by Team A from access events and the loaded record inventory
+    portability: Portable with a record inventory, log coverage metadata and normalized access events
+    cost:
+      at_50k_vectors: Scan events and compare observed IDs with eligible inventory
+      at_50m_vectors: Aggregate observed keys and use an indexed or partitioned anti-join
+
+considered_and_rejected:
+  mixed_embedding_model_detection: Norms and dimensions alone provide insufficient evidence of model identity.
+  embedding_text_mismatch: Requires reference labels or a validated semantic comparison method.
+  index_recall_measurement: Requires gold-standard neighbors and an index benchmark outside the assessment scope.
+  embedding_drift: Requires comparable historical snapshots with model and source provenance.
+  ml_based_pii_detection: Reserved for the roadmap. The first implementation uses explainable patterns and validators.
+  operational_health: Latency and index size are outside the locked assessment scope.

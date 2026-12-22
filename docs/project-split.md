@@ -1,5 +1,7 @@
 # pgvector monitoring dashboard project split
 
+> Superseded planning draft. The assessment supplied later assigns Rahul and Deepti to Team A and makes data quality, governance, and usage behavior the required scope. The SQL editor and dashboard described below are optional. Use [Team A assessment guide](team-a-assessment-guide.md) for the current plan.
+
 The first version is a local dashboard for one operator. It uses a seeded PostgreSQL database with pgvector and provides a SQL editor, query results, query history, and vector storage metrics.
 
 ## Part 1 · Dashboard and analytics

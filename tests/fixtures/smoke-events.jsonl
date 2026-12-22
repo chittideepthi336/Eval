@@ -1,0 +1,2 @@
+{"event_id":"event-1","timestamp":"2026-12-03T11:00:00Z","actor":"user-1","collection":"support","operation":"query","records_returned":2,"returned_ids":["faq-1","faq-2"],"actor_type":"user"}
+{"event_id":"event-2","timestamp":"2026-12-03T12:00:00Z","actor":"service-1","collection":"support","operation":"query","records_returned":1,"returned_ids":["faq-3"],"on_behalf_of":"user-2","actor_type":"service"}

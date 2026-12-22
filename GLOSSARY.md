@@ -1,20 +1,26 @@
-# Vector database monitoring and analytics
+# Vector database analytics
 
-One local operator uses the dashboard to query a demo vector database and inspect its storage and query activity.
+Team A analyzes a pgvector dataset and its access log to report data quality, governance and usage behavior.
 
 ## Language
 
-**Demo Database**:
-The local database preloaded with sample vectors for experiments and demonstrations.
+**Collection**:
+A named group of vector records and the unit for a scorecard summary. Team A must map this term to the supplied data format.
 
-**Demo Document**:
-A short text with a category label and a synthetic vector in the **Demo Database**. Related documents provide recognizable results in the sample similarity query.
+**Vector Record**:
+An item in a **Collection** with an embedding and any associated text or metadata.
 
-**Query Run**:
-One attempt to execute a SQL query from the dashboard. Two submissions of the same SQL are two separate runs.
+**Actor**:
+An identity recorded for an operation in the access log, such as a database role or application service account.
 
-**Query History**:
-The record of completed **Query Runs**, including their duration, returned row count, and any error. It remains available after a restart.
+**End User**:
+The person on whose behalf an **Actor** may act, when the application supplies that attribution.
 
-**Vector Storage Summary**:
-A view of the storage used by vector tables and their indexes in the **Demo Database**.
+**Baseline**:
+A reference distribution of earlier or peer activity used to judge a current observation.
+
+**Finding**:
+An explainable result of a metric crossing its documented threshold, tied to a **Collection**, **Vector Record** or **Actor**.
+
+**Scorecard**:
+A per-**Collection** summary of metric values and counts with a ranked list of **Actors** by risk.

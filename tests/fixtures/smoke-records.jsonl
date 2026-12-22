@@ -1,0 +1,4 @@
+{"record_id":"faq-1","collection":"support","text":"How do I reset my password?","embedding":[1,0,0],"expected_dimension":3,"metadata":{"type":"faq"},"updated_at":"2026-12-01T10:00:00Z"}
+{"record_id":"faq-2","collection":"support","text":"How do I reset my password?","embedding":[0.99,0.01,0],"expected_dimension":3,"metadata":{"type":"faq"},"updated_at":"2026-12-02T10:00:00Z"}
+{"record_id":"faq-3","collection":"support","text":"Contact support for account access.","embedding":[0,1,0],"expected_dimension":3,"metadata":{},"updated_at":"2026-12-03T10:00:00Z"}
+{"record_id":"broken-1","collection":"support","text":"Invalid embedding example","embedding":[1,"bad",0],"expected_dimension":3}
