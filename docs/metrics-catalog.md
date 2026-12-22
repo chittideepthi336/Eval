@@ -1,78 +1,96 @@
-# Team A metrics catalog — draft
+# Team A metrics catalog
 
-This is an earlier six-check draft. The [master brief](../pgvector-analytics-master-brief.md) now proposes eight checks, including near-duplicate vectors, missing content, sensitive exposure and unused records. Reconcile the entries and their dependencies before submitting this catalog.
+This catalog follows the eight ranked checks in [metrics.yaml](../metrics.yaml). The policy is frozen at the settings tested on held-out seed 101. The [evaluation](evaluation.md) records what the synthetic tests caught, missed, and falsely flagged.
 
-The assigned data schema is unavailable. These definitions are proposals to refine after inspecting the files. A field absent from the input makes its dependent metric **unavailable**, with its coverage reported. Rates always include numerator and denominator.
+Each analysis uses records and events from one successful load. Time is UTC. A rate is `100 × count / denominator`. Where coverage is insufficient, the scorecard reports the reason and leaves the rate unavailable. Evidence uses record IDs, collection IDs, and event references, with raw PII matches omitted. The costs below describe expected work at each scale. They are projections.
 
-## P1 · Unusable embedding rate
+## 1. Broken and missing vectors (`broken_vectors`)
 
-- **Area and reader:** Data quality; ML engineer.
-- **Question:** How many input records cannot support the intended similarity search?
-- **Method:** Count input records with missing or malformed vectors, or dimensions different from the declared collection dimension. Count stored zero-norm vectors if cosine distance is used. Keep ingestion failures separate from stored defects. Divide each count by input rows or stored rows as applicable.
-- **Unit and entity:** Count and percent of records, summarized per collection. Findings identify records.
-- **Window and baseline:** Latest input batch. Expected defect rate is zero, based on the declared schema and search requirement.
-- **Finding threshold:** Any affected record. High for a rejected input record or zero-norm vector required for cosine search; medium for an optional embedding field.
-- **Cost:** One pass over vector elements, proportional to records times dimensions. Stream at 50 million vectors and aggregate per collection.
-- **Source:** Input validation and pgvector queries, computed by Team A. pgvector does not index zero vectors for cosine distance and requires finite elements in stored `vector` values. [pgvector documentation](https://github.com/pgvector/pgvector)
+- **Area, reader and priority.** Data quality for the ML engineer. Embedding validity comes first because it affects how much of the store is usable and how similarity results should be interpreted.
+- **Question.** How many inputs failed the dimension check, and which stored vectors are missing, zero, or norm outliers?
+- **Definition and unit.** Compare the dimension of each non-null vector with the applicable declaration before insertion. The first usable declaration can apply to rows earlier in the same collection. Count dimension rejections once per load, separately from conflicting declarations and stored defects. Per collection, report missing vectors over all stored records, zero-norm vectors over non-null vectors, and norm outliers over nonzero vectors of the reference dimension. Report the union of observed stored defects as a count and percentage.
+- **Window and baseline.** Use the selected load. The baseline is zero stored defects and zero dimension rejections. For norms, use the declared dimension or a unique modal stored dimension. A modal reference has lower confidence. With neither, or fewer than five eligible vectors, mark the norm comparison unavailable. Apply any usable row-level dimension declaration at load time and report the coverage gap when a collection dimension is unknown.
+- **Threshold and severity.** Missing vectors are medium severity and zero-norm vectors are high. An absolute robust score of at least **3.5** qualifies as a low-severity norm outlier. The score is `0.6745 × (norm − median) / max(MAD, 0.000001, 0.01 × median)`, where MAD is the median absolute deviation from the median. Outlier confidence is **1.0** for a declared dimension and **0.7** for an inferred one. The policy classifies dimension mismatches as high severity, and the current output records them as load rejections and counts.
+- **Cost and source.** At **50,000 vectors**, scan vector elements once and compute per-collection norm statistics. At **50 million**, stream the vectors and use a second pass or validated approximate quantiles for median and MAD. Team A computes validity and outliers using loader rejections and pgvector dimension and norm functions. The metric ports to other stores with vectors and equivalent rejection records. [Loader](../vdbanalytics/load.py) · [Analyzer](../vdbanalytics/analyze.py) · [pgvector vector functions](https://github.com/pgvector/pgvector/blob/v1.0.0/README.md#vector-functions)
 
-## P2 · Exact duplicate content rate
+## 2. Missing or empty text and metadata (`missing_fields`)
 
-- **Area and reader:** Data quality; ML engineer or data owner.
-- **Question:** Is repeated content crowding a collection?
-- **Method:** Trim and collapse whitespace, normalize case, hash the resulting text, and group within a collection. For each group of size `n`, count `n - 1` duplicates. Rate equals duplicate count divided by records with non-empty text. Record the normalization rule and sample record IDs.
-- **Unit and entity:** Count and percent of records per collection; record-level evidence.
-- **Window and baseline:** Current collection snapshot. Zero is the provisional baseline unless the source permits intentional copies.
-- **Finding threshold:** At least two records in a group. Severity becomes high when duplicates exceed 5% of text-bearing records; this policy must be validated with source semantics.
-- **Cost:** Linear text scanning and hashing plus group storage for 50,000 records. At 50 million, use streaming hashes and a database grouping pass or external aggregation.
-- **Source:** Computed by Team A from content fields. This does not detect paraphrases or vector near-duplicates.
+- **Area, reader and priority.** Data quality for the data owner or ML engineer. Content gaps limit the duplicate and governance checks that follow.
+- **Question.** How much of each collection lacks text or metadata?
+- **Definition and unit.** Count null, empty, or whitespace-only text. Count null or empty metadata objects. The loader stores omitted and null metadata as empty objects, so they appear together. Report counts and percentages by field and collection, using all stored records as the denominator.
+- **Window and baseline.** Use the selected load. Zero missing values is the completeness reference. The collection owner determines whether empty metadata is acceptable.
+- **Threshold and severity.** One or more missing values triggers a finding for that field. Missing text is medium severity and missing metadata is low.
+- **Cost and source.** At **50,000 vectors**, scan stored text and metadata once. At **50 million**, stream rows or aggregate by collection in the database. Team A computes both rates from stored fields. The definition is portable where those fields are available. [Analyzer](../vdbanalytics/analyze.py) · [PostgreSQL string functions](https://www.postgresql.org/docs/17/functions-string.html)
 
-## P3 · Sensitive content exposure rate
+## 3. Exact text and near-vector duplicates (`duplicates`)
 
-- **Area and reader:** Governance; security or compliance owner.
-- **Question:** Which stored records may contain sensitive data?
-- **Method:** Run documented detectors over stored text and relevant metadata. Count unique matching records divided by records with inspectable content. Return rule names and record IDs, with matching values masked. Start with high-precision rules or supplied sensitivity tags.
-- **Unit and entity:** Count and percent of inspected records per collection; record-level findings.
-- **Window and baseline:** Current snapshot. Expected value follows the collection's data policy; if unknown, mark as policy review rather than claiming a violation.
-- **Finding threshold:** One high-confidence match triggers review. Severity depends on data class and exposure context. Confidence reflects the detector, not certainty of a breach.
-- **Cost:** Linear in text length at 50,000 or 50 million records. Stream and minimize retained raw content at scale.
-- **Source:** Computed by Team A from content and metadata. Pattern matching can miss unstructured secrets and flag harmless examples.
+- **Area, reader and priority.** Data quality for the ML engineer or data owner. Once embeddings and text coverage are understood, repeat content can explain why similar material crowds retrieval results.
+- **Question.** How much of each collection repeats content or vectors?
+- **Exact text.** Trim and collapse whitespace, lowercase, and group equal nonempty normalized text within each collection. A group of size `n` contributes `n − 1` redundant records. Divide the total by the number of records with nonempty normalized text. The implementation groups directly on normalized text, applying the equality rule described in the YAML's hash-and-verify method.
+- **Near vectors.** Compare unordered pairs of nonzero vectors of the same dimension within each collection. Cosine similarity is `dot(a, b) / (norm(a) × norm(b))`. Count each qualifying pair once and each record with a qualifying neighbor once. Divide the record count by all comparable records. Exclude vectors without a comparable peer. Report pair and record counts at **0.95**, **0.98**, and **0.99**. An exact-copy pair can also qualify as a near-vector pair.
+- **Window, baseline and alert policy.** Use the selected load and zero redundancy as the collection reference. An exact group of two or more records is medium severity, rising to high when redundant records exceed **5%** of text-bearing records. A cosine of **0.98 or higher** qualifies for a medium near-vector finding. Report near-vector results as unavailable above **5,000 comparable vectors per collection** until a larger-scale method is validated. Evidence uses record IDs and, for near pairs, cosine scores.
+- **Cost and source.** At **50,000 vectors**, scan and group text, and run exact pair comparisons only in collections within the cap. Pair comparison is quadratic in comparable vectors within each dimension group. At **50 million**, stream text for external grouping and evaluate sampled or approximate neighbors against known pairs. Team A computes the measures with SQL text grouping and cosine comparisons. Both definitions port with matching text normalization and vector semantics. [Analyzer](../vdbanalytics/analyze.py) · [PostgreSQL grouping](https://www.postgresql.org/docs/17/queries-table-expressions.html#QUERIES-GROUP)
 
-## P4 · Source deletion or version mismatch rate
+## 4. PII in stored text (`pii_in_text`)
 
-- **Area and reader:** Governance; data owner or compliance owner.
-- **Question:** Does the vector store still contain content removed or changed at its source?
-- **Method:** Join vector records to source status or compare indexed source version with the current source version. Count deleted-at-source or mismatched records divided by records with verifiable lineage. State the number with missing lineage separately.
-- **Unit and entity:** Count and percent of verifiable records per collection; record findings.
-- **Window and baseline:** Current snapshot versus current source state. Expected count is zero when the source requires synchronization.
-- **Finding threshold:** Any verified deleted-at-source record is high. Version mismatch severity follows its age and source policy. Missing lineage is a coverage gap.
-- **Cost:** Linear pass plus keyed source lookup. At 50 million, use indexed or batched joins and incremental checks.
-- **Source:** Computed by Team A if the dataset includes source IDs, versions, status, or timestamps. No source metadata means this check is unavailable.
+- **Area, reader and priority.** Governance for security or compliance. This check identifies records to review and supplies the flagged record IDs for exposure analysis.
+- **Question.** Which stored records contain text matching a documented PII detector?
+- **Definition and unit.** Scan nonempty text with the YAML patterns and validators. The rules cover email, Indian 10-digit and plus-prefixed international phone candidates, Aadhaar-style 12-digit numbers with Verhoeff validation, Indian PAN patterns, and 13–19 digit payment-card candidates with Luhn validation. Count a record once per matching type and once in the union. Report counts and percentages per collection using inspected records as the denominator. Report uninspected records separately. [Detector settings](../metrics.yaml) · [International numbering plan](https://www.itu.int/ITU-T/recommendations/rec.aspx?rec=16273) · [Verhoeff validation](https://commons.apache.org/proper/commons-validator/apidocs/org/apache/commons/validator/routines/checkdigit/VerhoeffCheckDigit.html) · [Indian PAN reference](https://www.incometaxindia.gov.in/en/pan) · [Payment-card checksum guidance](https://www.pcisecuritystandards.org/faqs/1137/)
+- **Window and baseline.** Inspect stored text from the selected load. Use the collection's data policy when available. Otherwise treat detector matches as review evidence.
+- **Threshold and severity.** One validated match per record per detector type qualifies. Findings are medium severity with pattern-match confidence **0.75**. Evidence contains the detector type and record ID. Candidate matches may include harmless examples or miss unrecognized formats.
+- **Cost and source.** At **50,000 vectors**, work is linear in inspected text length. At **50 million**, stream batches and aggregate counts without retaining matched strings. Team A computes the result with portable patterns and validators. [Governance implementation](../vdbanalytics/governance.py)
 
-## P5 · Actor behavioral deviation
+## 5. Actor behavioral deviation (`actor_deviation`)
 
-- **Area and reader:** Usage behavior; security analyst or database owner.
-- **Question:** Which actors behave unusually relative to their own history and peers?
-- **Method:** Aggregate events per actor per comparable window. Measure operation count, active hours, collections touched, operation mix, and total records returned. Compare each component with prior windows for the same actor and with peer actors. Report the factors that drive the ranking, observed values, reference values, and evidence event IDs.
-- **Unit and entity:** Events per window, records per window, hours, collection count, operation proportions, and an explained risk rank per actor.
-- **Window and baseline:** Use repeated daily windows when timestamps permit. Estimate normal ranges from earlier windows. Use peers with lower confidence for actors lacking history. Do not train a threshold on the same window being judged.
-- **Finding threshold:** Flag actors whose combined deviation exceeds the upper tail of historical or peer scores. Require a minimum evidence count. Define medium and high cutoffs from baseline score quantiles after examining the log coverage.
-- **Cost:** One pass through log events and grouped summaries. At large scale, aggregate incrementally by day, actor and collection.
-- **Source:** Computed by Team A from the provided log. `pg_stat_statements` supplies aggregated statement statistics rather than individual user actions or returned record IDs. [PostgreSQL documentation](https://www.postgresql.org/docs/current/pgstatstatements.html)
+- **Area, reader and priority.** Usage behavior for a security analyst or database owner. The check surfaces shifts in access and gives each risk rank an explanation.
+- **Question and unit.** Which actors behave unusually relative to supported history? Report a unitless score per actor and UTC day, the original feature values, and a ranked actor summary. Score observed actors and known end users separately.
+- **Window and baseline.** Use strictly earlier observed UTC days. Own history needs at least **5 days**. A peer reference needs at least **5 earlier actor-days from 2 distinct peers** in the same actor-type and attribution group. Unknown actors have a separate group. Services use own history only, so a new service remains unscored until it has sufficient history.
+- **Numeric features.** Count queries, distinct active hours, and distinct collections. Compute query return totals and per-query averages when return counts cover the day's queries. Compute each operation's share of all events. An operation share can contribute only with **20 or more events** on the scored day and on each reference day. For each supported reference, calculate `z = 0.6745 × (observed − median) / max(MAD, absolute_floor, 0.1 × abs(median))`. The absolute floor is **0.05** for share and **1** for other numeric features. Use upward deviations for count and volume features and `abs(z)` for operation shares.
+- **Special features and aggregation.** For unusual hours, multiply the share of events in UTC hours absent from the reference by **4**. First observed collection access contributes **3** when the actor has enough prior covered days and the current day is attested. Clip reference contributions to **0–10**. Blend supported own and peer contributions with **0.7 / 0.3** weights, renormalizing when one reference is available. The daily score is the largest feature contribution. The collection context separately reports event volume, distinct actors, operation mix and first observed access where coverage supports it.
+- **Severity, confidence and ranking.** Low starts at **3**, medium at **4**, and high at **6**. Use the highest band reached. Explain the three largest contributions and report prior sample sizes. Confidence starts at **0.60** with own history or **0.35** with peers alone, with up to **0.20** for sample support and **0.15** for corroborating feature groups. Rank by descending maximum daily score, flagged days, and observed sensitive-exposure count, then ascending actor ID. Keep actors without a supported daily score separate.
+- **Cost and source.** At **50,000 vectors**, cost depends on log size and actor-days. Scan the log, aggregate daily features, and compare against earlier summaries. At **50 million**, aggregate incrementally and use rolling or indexed historical summaries. Team A computes this from normalized application or access logs. It is portable where actor, timestamps, operations, and collection attribution are trustworthy. PostgreSQL statement aggregates can provide context. They lack the per-event detail this check needs. [Usage implementation](../vdbanalytics/usage.py) · [PostgreSQL statement statistics](https://www.postgresql.org/docs/17/pgstatstatements.html)
 
-## P6 · Collection access deviation
+## 6. Access to PII-bearing records (`sensitive_exposure`)
 
-- **Area and reader:** Usage behavior; collection owner or security analyst.
-- **Question:** Which collections show unusual access volume or new actor activity?
-- **Method:** Aggregate events and distinct actors by collection and window. Compare with previous windows and explain each deviation with counts, actor IDs and event IDs. Report collections with no observed events as unused only when logging coverage is complete.
-- **Unit and entity:** Events per window and actor count per collection.
-- **Window and baseline:** Repeated daily windows or another interval supported by the log. Use the collection's earlier windows.
-- **Finding threshold:** Flag above the upper tail of earlier windows with sufficient baseline support. Use lower confidence for new collections or incomplete logging.
-- **Cost:** One log scan with grouped aggregation. At scale, keep incremental per-collection summaries.
-- **Source:** Computed by Team A from the provided log.
+- **Area, reader and priority.** Governance for security or compliance. This links stored PII signals to logged retrievals where record-level attribution is available.
+- **Question.** Which observed actors and end users retrieved records flagged by a PII detector?
+- **Definition and unit.** Join returned IDs from `query` and `fetch` events to inspected and flagged records by collection and record ID. The denominator includes retrievals with complete usable IDs and inspected returned records, including an explicit empty result where inspection coverage is available. Count each eligible event with any match once. Report the percentage of eligible retrievals and distinct flagged records per actor view. Report incomplete or uninspected retrievals as coverage gaps and observed matches from partial events separately.
+- **Window and baseline.** Use the selected load's observed log window and report its UTC bounds. Zero observed exposure events is the review reference. Evaluate authorization using collection policy where available. Service-account and end-user views can refer to the same retrieval and are reported separately.
+- **Threshold and severity.** One observed matching retrieval, including a known match in a partial event, triggers a medium finding. Confidence is **0.75** with a complete match or **0.55** with partial matches alone. With no usable returned IDs or inspection coverage, the rate is unavailable. Findings include event references and record IDs.
+- **Cost and source.** At **50,000 vectors**, scan retrievals and join returned IDs to inspected records. At **50 million**, use a keyed join and batch event aggregation. Team A computes this from PII results and logs. It ports with trustworthy retrieval events and stable collection and record IDs. [Governance implementation](../vdbanalytics/governance.py)
 
-## Considered for later
+## 7. Record age and verified source staleness (`age_and_staleness`)
 
-- **Near-duplicate embeddings:** Useful for finding redundant vectors, but a complete pairwise comparison grows quadratically. Requires a justified distance threshold and approximate candidate search at scale.
-- **Mixed embedding models:** Important when trustworthy model IDs or versions exist. Dimensions alone cannot establish which model produced a vector.
-- **Query latency and index size:** Useful operational context. The assessment makes operational health optional, so these follow the required checks. PostgreSQL supplies relation size functions and pgvector supports HNSW and IVFFlat indexes. [PostgreSQL size functions](https://www.postgresql.org/docs/current/functions-admin.html) · [pgvector indexing](https://github.com/pgvector/pgvector#hnsw)
-- **Single opaque risk score:** Rejected unless every component and weight is reported with the actor ranking.
+- **Area, reader and priority.** Governance for the data or compliance owner. This helps prioritize refresh work when timestamps or verifiable source state exist.
+- **Question.** Which records exceed the age policy, or differ from the current source?
+- **Age.** Compute days from `updated_at` to the UTC assessment timestamp, falling back to `created_at` when update time is absent. Report median and p90 age and the count and percentage of records strictly older than **365 days** among records with usable timestamps. `--stale-days` can override the default. Any aged records trigger a medium collection finding. Missing and future timestamps are coverage gaps.
+- **Verified staleness.** Count the union of records with a verified deleted status, a matching collection and source ID in the deletion list, or a mismatch between comparable current and indexed source versions. Use records with verifiable state as the denominator. Configured statuses are `deleted` and `active` or `current`. One verified discrepancy triggers a finding. Verified deletions are high severity and version mismatches are medium. Mark this subcheck unavailable when none of the required lineage is usable.
+- **Window and baseline.** Assess the selected load at the recorded UTC assessment time. The age limit and observed current source state are separate reference points. Report each subcheck per collection with record-level evidence, including elapsed days for age findings.
+- **Cost and source.** At **50,000 vectors**, scan timestamps and resolve source state by key. At **50 million**, stream records and batch or index the source join. Team A computes the checks. Both port when timestamps or equivalent source lineage exist. [Governance implementation](../vdbanalytics/governance.py)
+
+## 8. Records and collections without observed use (`unused_records_and_collections`)
+
+- **Area, reader and priority.** Usage behavior for the data or database owner. This informs cleanup only after the logging window and inventory eligibility are established.
+- **Question.** Which records or collections had zero observed use during the covered observation window?
+- **Definition and unit.** For records, join returned IDs from `query` and `fetch` by collection and record ID, then count eligible records with no observed returns. For collections, count eligible collections with zero logged collection events. Report the counts and percentages separately against each covered eligible population.
+- **Window, baseline and eligibility.** Use the attested UTC window from `--log-coverage`, inclusive at start and exclusive at end. Confirm collection presence at the start. Record eligibility also requires `created_at` at or before the start. Record findings need complete retrieval logging and usable returned IDs. Collection findings need complete collection-event coverage.
+- **Threshold and severity.** Zero observed use triggers a low-severity finding for an eligible entity. If coverage, complete returned IDs, or inventory eligibility cannot support a claim, report the limitation and only show descriptive observations where available. Rejected events preclude unused findings for the load because coverage cannot be established.
+- **Cost and source.** At **50,000 vectors**, scan logs and compare observed IDs with inventory. At **50 million**, aggregate observed keys and use an indexed or partitioned anti-join. Team A computes the check. It ports with inventory, normalized events, and documented log coverage. [Usage implementation](../vdbanalytics/usage.py) · [Coverage format](../README.md#attest-log-coverage-for-unused-data-findings)
+
+## Considered and rejected
+
+| Metric | Reason |
+| --- | --- |
+| Mixed embedding model detection | Dimensions and norms alone cannot establish which model produced a vector. |
+| Embedding and text mismatch | Requires reference labels or a validated semantic comparison method. |
+| Index recall measurement | Requires gold-standard neighbors and a dedicated index benchmark outside this assessment. |
+| Embedding drift | Requires comparable historical snapshots with embedding model and source provenance. |
+| ML-based PII detection | Reserved for the roadmap. The implementation uses explainable patterns and validators. |
+| Operational health, including latency and index size | Outside the agreed assessment scope. |
+
+## Submission checks still open
+
+- **Assigned-data output.** Obtain the instructor's dataset and log or documented confirmation that synthetic data can substitute. Verify actual field mappings, available source lineage, and log coverage. Run the frozen pipeline and submit `findings.jsonl`, `scorecard.json`, and the short report for the assigned inputs. Current reports are synthetic. [Submission requirements](../pgvector-analytics-master-brief.md#2-deliverables-all-required)
+- **Walkthrough and setup.** Verify the published checkout with a fresh PostgreSQL instance. Rehearse the five commands with unfamiliar paths and have both teammates practice explaining results and making the requested small code change. The documented clean-checkout run reused the local Docker container. [Setup instructions](../README.md#five-commands-from-a-fresh-checkout)
+- **Evaluation coverage.** Seed 101 is a completed held-out test. It uses the standard fixture shape. Confirm the end-to-end run on a differently shaped input and the output contract on that run. The held-out source-staleness subcheck was unavailable for lack of lineage. Report that limit on the held-out result. [Held-out evaluation](evaluation.md) · [Definition of done](../pgvector-analytics-master-brief.md#11-definition-of-done)
+- **Final documents and contributions.** Check the exported roadmap against its two-page cap and the decision log against its one-page cap. Confirm each teammate's contributions and time entries. Expand the AI-use note to cover implementation, testing, and evaluation. [Roadmap](roadmap.md) · [Decision log](decision-log.md) · [Time record](time-record.md) · [AI-use note](ai-use.md)
