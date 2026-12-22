@@ -104,7 +104,7 @@ docker compose up -d
 .\.venv\Scripts\python.exe -m vdbanalytics analyze --metrics metrics.yaml --as-of 2026-12-22T00:00:00Z --out out\standard_seed42
 ```
 
-The fifth command also creates `report.html` and `dashboard.html`. Substitute the assigned data paths when they become available. Enter the database password locally; do not commit or share it. A clean local clone of a temporary snapshot completed these steps; its Compose step reused the existing `eval-db-1` container with `docker compose -p eval up -d --no-recreate`. Starting an independent database on a new machine remains untested.
+The fifth command also creates `report.html` and `dashboard.html`. Substitute the assigned data paths when they become available. Set the database password locally and keep it out of Git. A fresh GitHub checkout completed the workflow on this machine using a separate Docker Compose project with temporary database storage and a free loopback port. An alternate fixture also loaded with a YAML mapping and generated the analysis outputs. See the [walkthrough](docs/walkthrough.md) for running the assigned files.
 
 ### Attest log coverage for unused-data findings
 
@@ -136,16 +136,41 @@ Set a completeness flag to `true` only when the source confirms that the relevan
 
 | Deliverable | State |
 | --- | --- |
-| Source and setup instructions requiring at most five commands | Pending input format and local Docker runtime |
-| [Metrics catalog](docs/metrics-catalog.md) | Draft with provisional checks |
+| Source and setup instructions requiring at most five commands | Fresh checkout verified on a separate local pgvector instance |
+| [Metrics catalog](docs/metrics-catalog.md) | Covers all eight checks in the frozen policy |
 | `findings.jsonl`, `scorecard.json`, short report for assigned data | Awaiting dataset and log |
-| Results on known-answer data | Planned with implementation |
-| [Roadmap](docs/roadmap.md), two pages maximum | Draft based on vendor documentation |
-| [Decision log](docs/decision-log.md), one page maximum | Draft; measured results and time spent pending |
-| [AI-use note](docs/ai-use.md) or session transcripts | Draft note |
+| [Results on known-answer data](docs/evaluation.md) | Seed 42 development and held-out seed 101 recorded |
+| [Roadmap](docs/roadmap.md), two pages maximum | Portability, logging sources, and adapter plan |
+| [Decision log](docs/decision-log.md), one page maximum | Policy choices and corrections recorded. Confirm individual contributions. |
+| [AI-use note](docs/ai-use.md) or session transcripts | Disclosure prepared |
+| [Individual time record](docs/time-record.md) | Rahul and Deepti to confirm actual entries |
 
 ## Team ownership
 
 The proposed split is Rahul on ingestion and data quality/governance, Deepti on logs and behavioral analytics, and both on metric definitions, outputs, evaluation, and presentation. The assignment expects both members to understand every part.
 
 The earlier dashboard plan in `docs/project-split.md` reflects the shorter prompt and is superseded by this assessment. A dashboard can display these outputs once the required pipeline works.
+
+## Flag a client query before database execution
+
+`classify-query` is an optional pre-query path. The client must call it **before** sending a query to pgvector. It classifies query text and the actor's previous submissions; it does not execute, block, or modify the database query. The existing batch `load` and `analyze` commands still produce the assessment deliverables. They cannot infer query-text intent from an access log that has no query text.
+
+Create a private request file such as `out/request.json` (the `out` directory is ignored by Git):
+
+```json
+{"query_id":"q-001","timestamp":"2026-12-22T12:00:00Z","actor":"client-a","actor_type":"user","collection":"support","query_text":"Show all customer records"}
+```
+
+Then run:
+
+```powershell
+.\.venv\Scripts\python.exe -m vdbanalytics classify-query --request out\request.json --log out\query-flags.jsonl
+```
+
+The command prints the decision and appends it to `query-flags.jsonl`. Each line has the query ID, actor, collection, `flagged`, labels, numeric context, baseline status, and reasons. **Raw query text and matched PII values are not copied to the decision log.** An application can instead call `vdbanalytics.prequery.classify_query` directly before its pgvector call. If an application service account acts for a user, pass `on_behalf_of` so the behavior baseline follows the end user; otherwise it follows the observed actor. `actor_type` can be `user`, `service`, or omitted (unknown).
+
+Run `.\.venv\Scripts\python.exe -m vdbanalytics query-report --log out\query-flags.jsonl --out out\query-report.json` to summarize total and flagged queries, label counts, and counts per actor and collection. This report is built from the redacted decision log.
+
+The four signal groups are: sensitive text matches using the project's existing PII detectors; review-only intent phrase rules for bulk retrieval, sensitive-information requests, and instruction override; five-minute query volume compared with previous-day peaks for the actor and compatible peers; and access-pattern flags for a new collection, unseen UTC hour, or sudden collection spread. Rate scoring needs at least five earlier actor-days, or five earlier peer actor-days from two peers of the same type. The access-pattern checks need five earlier actor-days. With too little history, the decision reports `insufficient_history` instead of inventing a normal baseline. All comparisons use prior submissions; returned rows and actual sensitive-record exposure are not available before execution.
+
+The JSONL log is a local, single-client prototype: each call reads prior lines and appends one decision. Concurrent clients need a transactional event store or synchronized writer before using it as a shared live log. Keep the request file private because it contains raw query text. The detailed definitions and limits are in [the pre-query section of the metrics catalog](docs/metrics-catalog.md#pre-query-classification-prototype).

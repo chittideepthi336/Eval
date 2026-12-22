@@ -13,6 +13,7 @@ from .analyze import analyze
 from .dashboard import report as build_dashboard
 from .inputs import InputError
 from .load import load
+from .prequery import classify_query, load_detectors, load_history, summarize_history
 from .report import render
 
 
@@ -40,6 +41,15 @@ def main() -> int:
     dashboard = commands.add_parser("dashboard", help="Build a complete interactive HTML dashboard")
     dashboard.add_argument("--in", dest="source", type=Path, required=True)
     dashboard.add_argument("--out", type=Path, required=True)
+    classifier = commands.add_parser("classify-query", help="Flag one client query before database execution")
+    classifier.add_argument("--request", type=Path, required=True, help="One client query JSON object")
+    classifier.add_argument("--log", type=Path, default=Path("out/query-flags.jsonl"),
+                            help="Append-only decision log and prior-query history")
+    classifier.add_argument("--metrics", type=Path, default=Path("metrics.yaml"),
+                            help="Metric settings containing the shared PII detectors")
+    query_report = commands.add_parser("query-report", help="Summarize pre-query decisions")
+    query_report.add_argument("--log", type=Path, default=Path("out/query-flags.jsonl"))
+    query_report.add_argument("--out", type=Path, default=Path("out/query-report.json"))
     args = parser.parse_args()
     try:
         if args.command == "load":
@@ -53,6 +63,28 @@ def main() -> int:
             print(json.dumps(result, indent=2))
         elif args.command == "report":
             print(json.dumps(render(args.source, args.out), indent=2))
+        elif args.command == "classify-query":
+            with args.request.open(encoding="utf-8-sig") as stream:
+                try:
+                    request = json.load(stream)
+                except json.JSONDecodeError as exc:
+                    raise InputError("Request must be one JSON object") from exc
+            detectors, minimum = load_detectors(args.metrics)
+            decision = classify_query(request, load_history(args.log), detectors, minimum)
+            args.log.parent.mkdir(parents=True, exist_ok=True)
+            # shortcut: the local CLI rescans JSONL for every query; use indexed state for high request rates.
+            with args.log.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(decision, ensure_ascii=False) + "\n")
+            print(json.dumps(decision, indent=2, ensure_ascii=False))
+        elif args.command == "query-report":
+            if args.log.resolve() == args.out.resolve():
+                raise InputError("Query report cannot replace its input log")
+            if not args.log.is_file():
+                raise InputError("Query decision log does not exist")
+            summary = summarize_history(load_history(args.log))
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
         else:
             print(json.dumps(build_dashboard(args.source, args.out), indent=2))
         return 0
@@ -68,7 +100,8 @@ def main() -> int:
         return 1
     except Exception as exc:
         label = {"load": "loader", "analyze": "analysis", "report": "report",
-                 "dashboard": "dashboard"}[args.command]
+                 "dashboard": "dashboard", "classify-query": "classification",
+                 "query-report": "query report"}[args.command]
         print(f"Unexpected {label} error ({type(exc).__name__}).", file=sys.stderr)
         return 1
 

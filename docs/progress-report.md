@@ -2,6 +2,8 @@
 
 Reviewed: 2026-12-22 (UTC)
 
+This is a historical progress snapshot. See the [current submission checklist](submission-checklist.md) and [held-out evaluation](evaluation.md) for the updated status and results.
+
 ## Project and reporting basis
 
 Team A (Rahul and Deepti) is building a local PostgreSQL and pgvector analytics tool for vector records and access events. The required areas are data quality, governance, and usage behavior. This report describes work visible in this repository and checks performed during this review. It does not assign personal authorship; the proposed work split still needs confirmation with Deepti.
