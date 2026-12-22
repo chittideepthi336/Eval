@@ -4,7 +4,7 @@
 | --- | --- |
 | Source and five-command README | Published checkout verified on a separate local pgvector instance. |
 | Ranked metrics catalog | All eight frozen checks documented. |
-| Assigned-data findings, scorecard, and report | Waiting for the instructor's dataset and access log. See the [input walkthrough](walkthrough.md#run-the-instructors-files). |
+| Synthetic findings, scorecard, and report | Generate from the seed 42 known-answer fixture; run unseen same-format files during the walkthrough when supplied. See the [input walkthrough](walkthrough.md#run-the-instructors-files). |
 | Known-answer evaluation | Seed 42 development results and seed 101 held-out results recorded. |
 | Portability roadmap | Ready for review in the page-capped export. |
 | Decision log | Design choices and corrections recorded. Confirm actual individual contributions. |
@@ -17,6 +17,6 @@ A fresh GitHub checkout installed the documented dependencies and ran on a separ
 
 ## Final handoff
 
-1. Run and inspect the assigned-data outputs once the files arrive. Keep synthetic results labeled separately.
+1. Generate and inspect seed 42 known-answer outputs. Keep seed 101 held out until the policy is frozen, and use the unseen walkthrough files for compatibility practice.
 2. Confirm individual contributions and time entries. Review the roadmap and decision-log exports.
 3. Rehearse the [pitch and walkthrough](walkthrough.md) together, including unfamiliar inputs and a small live change.

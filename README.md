@@ -1,8 +1,8 @@
 # Team A vector database analytics
 
-Team A (Rahul and Deepti) will analyze a local PostgreSQL database with pgvector. The assessment requires explainable findings about data quality, governance, and usage behavior. The assigned vector dataset and query log have not been supplied yet, so measured results and their input mapping remain pending.
+Team A (Rahul and Deepti) analyzes a local PostgreSQL database with pgvector. The assessment requires explainable findings about data quality, governance, and usage behavior. No fixed dataset or log was provided, so development and known-answer evaluation use generated synthetic data. The walkthrough may supply unseen files in the same format with different problems.
 
-The [master brief](pgvector-analytics-master-brief.md) is the current working plan. Its eight planned metrics and input gate supersede the earlier six-check outline below until the catalog is reconciled.
+The [master brief](pgvector-analytics-master-brief.md) and [metrics catalog](docs/metrics-catalog.md) define the current eight-check batch assessment. The pre-query classifier documented below is an optional prototype and is separate from those required batch outputs.
 
 ## Local development dependencies
 
@@ -40,7 +40,7 @@ events:
 
 Run `.venv\Scripts\python.exe -m unittest discover -s tests -v` to check validation, batch handling and failure recovery without a database connection.
 
-The real dataset and log are still needed to finalize their input adapter and produce the required assigned-data findings. The smoke fixture checks loading only; it is not the known-answer metric evaluation.
+The smoke fixture checks loading only; it is not the known-answer metric evaluation. Use the generated seed 42 fixture for known-answer results, then use the walkthrough's unseen files to demonstrate input compatibility.
 
 ## Generated assessment fixture
 
@@ -50,7 +50,7 @@ Run `.venv\Scripts\python.exe generate.py --seed 42 --n-records 5000 --dim 64 --
 .venv\Scripts\python.exe -m vdbanalytics load --data data\standard_seed42\records.jsonl --log data\standard_seed42\access_log.jsonl --out out\standard_seed42
 ```
 
-The local load accepted **5,090 records** and **27,707 events** across four collections. The 27,707 events are the generated log's exact line count: 15,384 upserts, 11,280 queries, 1,000 fetches and 43 deletes. The seeded log includes a high-volume indexer (16,934 events) and planted actor spikes, so event count is not proportional to record count. It rejected the ten planted wrong-dimension vectors and stored all ten planted zero vectors. `analyze` produced 182 findings. The run ID and rejection lines are in `out\standard_seed42` (ignored by Git). These numbers describe synthetic data, not the instructor's assigned dataset.
+The local load accepted **5,090 records** and **27,707 events** across four collections. The 27,707 events are the generated log's exact line count: 15,384 upserts, 11,280 queries, 1,000 fetches and 43 deletes. The seeded log includes a high-volume indexer (16,934 events) and planted actor spikes, so event count is not proportional to record count. It rejected the ten planted wrong-dimension vectors and stored all ten planted zero vectors. `analyze` produced 182 findings. The run ID and rejection lines are in `out\standard_seed42` (ignored by Git). These figures describe the synthetic development fixture; the unseen walkthrough files are a separate compatibility check.
 
 Before this load, we tested the two relevant behaviors from the [pgvector v1.0.0 README](https://github.com/pgvector/pgvector/blob/v1.0.0/README.md):
 
@@ -69,7 +69,7 @@ From the repository root, in the same shell used for loading:
 .\.venv\Scripts\python.exe -m vdbanalytics analyze --metrics metrics.yaml --out out\analysis
 ```
 
-The command uses the latest successful load by default. Pass `--run-id` with the ID from a load summary to select an earlier load whose records are still present. It writes `findings.jsonl`, `scorecard.json`, `report.html`, and `dashboard.html` using the policies in [metrics.yaml](metrics.yaml). Both HTML files are rendered only from the two JSON outputs. Wrong-dimension rows are counted separately as input rejections. The synthetic caught/missed table is in [docs/evaluation.md](docs/evaluation.md); regenerate it with `.venv\Scripts\python.exe evaluate.py` after loading and analyzing.
+The command uses the latest successful load by default. Pass `--run-id` with the ID from a load summary to select an earlier load whose records are still present. It writes `findings.jsonl`, `scorecard.json`, `report.html`, and `dashboard.html` using the policies in [metrics.yaml](metrics.yaml). Both HTML files are rendered only from the two JSON outputs. Wrong-dimension rows are counted separately as input rejections. The recorded development and held-out results are in [docs/evaluation.md](docs/evaluation.md). After generating and loading the seed 42 fixture, `.venv\Scripts\python.exe evaluate.py` writes the data-quality and PII comparison to `out/standard_seed42/data-quality-evaluation.md`; it does not replace the broader behavior evaluation in `docs/evaluation.md`.
 
 - **Data quality** covers broken or missing vectors, missing text and metadata, and exact-text and near-vector duplicates.
 - **PII in text** reports detector matches by type and collection. Evidence uses record IDs. Matched text and values stay out of the reports.
@@ -104,7 +104,7 @@ docker compose up -d
 .\.venv\Scripts\python.exe -m vdbanalytics analyze --metrics metrics.yaml --as-of 2026-12-22T00:00:00Z --out out\standard_seed42
 ```
 
-The fifth command also creates `report.html` and `dashboard.html`. Substitute the assigned data paths when they become available. Set the database password locally and keep it out of Git. A fresh GitHub checkout completed the workflow on this machine using a separate Docker Compose project with temporary database storage and a free loopback port. An alternate fixture also loaded with a YAML mapping and generated the analysis outputs. See the [walkthrough](docs/walkthrough.md) for running the assigned files.
+The fifth command also creates `report.html` and `dashboard.html`. This example runs on the generated seed 42 fixture. For the walkthrough, substitute the supplied unseen file paths and use `--mapping` if their field names differ. Set the database password locally and keep it out of Git. A fresh GitHub checkout completed the workflow on this machine using a separate Docker Compose project with temporary database storage and a free loopback port. An alternate fixture also loaded with a YAML mapping and generated the analysis outputs. See the [walkthrough](docs/walkthrough.md) for the unfamiliar-input procedure.
 
 ### Attest log coverage for unused-data findings
 
@@ -124,12 +124,12 @@ Set a completeness flag to `true` only when the source confirms that the relevan
 
 ## Delivery steps
 
-1. **Lock the inputs.** Inspect the assigned dataset and log, record field names and examples, and document any missing fields. Build a load command that accepts paths and can ingest a second dataset of the same format without editing code.
+1. **Lock the input contract.** Document the synthetic generator's record and log fields and optional columns. During the walkthrough, inspect the unseen files, record any differences, and use explicit mappings without editing code.
 2. **Bring up pgvector.** Run local PostgreSQL in Docker, load the dataset, and confirm record and collection counts. Record rejected rows separately.
 3. **Specify metrics.** Use [the metrics catalog](docs/metrics-catalog.md) to choose a small set from all three required areas. For each, finalize the formula, baseline, threshold, cost, and evidence fields against the available inputs.
 4. **Compute findings.** Implement the checks and produce one JSON object per finding with the exact assessment fields. Include observed and expected values and an understandable explanation.
 5. **Compute the scorecard.** Summarize each collection with value, unit, numerator, and denominator. Rank actors by explained behavioral risk.
-6. **Prove the checks.** Create a known-answer dataset and log, run the same command, and count detected cases, missed cases, and false alarms. Then run the assigned data.
+6. **Prove the checks.** Run the frozen policy on seed 42 and held-out seed 101, and count detected cases, misses, and false alarms. During the walkthrough, run the same pipeline on the unseen files and explain input-dependent limitations.
 7. **Finish the package.** Generate the short report from the JSON outputs, write a roadmap of at most two pages, a decision log of at most one page, an AI-use note, and a record of each member's time. Practice the new-file walkthrough together.
 
 ## Required files
@@ -138,7 +138,7 @@ Set a completeness flag to `true` only when the source confirms that the relevan
 | --- | --- |
 | Source and setup instructions requiring at most five commands | Fresh checkout verified on a separate local pgvector instance |
 | [Metrics catalog](docs/metrics-catalog.md) | Covers all eight checks in the frozen policy |
-| `findings.jsonl`, `scorecard.json`, short report for assigned data | Awaiting dataset and log |
+| `findings.jsonl`, `scorecard.json`, short report on synthetic test data | Generate from the seed 42 fixture; keep generated output artifacts with the submission. |
 | [Results on known-answer data](docs/evaluation.md) | Seed 42 development and held-out seed 101 recorded |
 | [Roadmap](docs/roadmap.md), two pages maximum | Portability, logging sources, and adapter plan |
 | [Decision log](docs/decision-log.md), one page maximum | Policy choices and corrections recorded. Confirm individual contributions. |

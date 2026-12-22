@@ -2,7 +2,7 @@
 
 Reviewed: 2026-12-22 (UTC)
 
-This is a historical progress snapshot. See the [current submission checklist](submission-checklist.md) and [held-out evaluation](evaluation.md) for the updated status and results.
+This is a historical progress snapshot. The latest repository update also adds the optional [pre-query classifier](../README.md#flag-a-client-query-before-database-execution) and records the frozen-policy seed 101 results in the [evaluation report](evaluation.md). The batch assessment remains the required submission path; the pre-query prototype does not replace it. See the [current submission checklist](submission-checklist.md) for remaining handoff items.
 
 ## Project and reporting basis
 
@@ -25,15 +25,14 @@ Team A (Rahul and Deepti) is building a local PostgreSQL and pgvector analytics 
 | Automated checks | Validation, loading, analysis, reporting, and dashboard unit tests run successfully. | `.venv\Scripts\python.exe -m unittest discover -s tests -v`: **35 tests passed** during this review. |
 | Supporting documents | Draft README, glossary, assessment guide, roadmap, decision log, AI-use note, and metrics catalog exist. | `README.md`, `GLOSSARY.md`, `docs/`. |
 
-## Important limits of the completed work
+## Current limits after the held-out policy freeze
 
-- The generated records and logs are **synthetic test data**, not the instructor's assigned dataset. The assigned files and their actual field format have not been supplied in this repository.
-- A known-answer evaluation exists for one synthetic seed, with per-check caught, missed, and false-flag counts. Held-out-seed performance remains unverified. The current actor-deviation policy has substantial false alarms and misses both first-collection-access cases in that seed.
-- The short report and dashboard generators exist. Assigned-data `findings.jsonl`, `scorecard.json`, and dashboard outputs remain unavailable until the assigned files arrive.
-- `docs/metrics-catalog.md` is an older six-check draft and has not yet been reconciled with the eight checks in the master brief and `metrics.yaml`.
-- The five-command workflow passed from a clean local snapshot using an already-running Docker engine. Final metric policies, documentation page limits, individual time entries, and oral walkthrough are not yet verified complete.
-- The working tree contains modified and untracked files, including implementation files. Preserve them; do not assume the current work is committed or infer who wrote it from Git status.
+- No fixed dataset or access log was provided. Seed 42 is the known-answer development fixture; seed 101 is a single held-out evaluation. The walkthrough's unseen files are a separate compatibility exercise.
+- The latest evaluation records 7 of 7 planted behavior days caught on seed 101 with 2 labeled false alarms. Data-quality and PII results are also recorded in `docs/evaluation.md`. These are synthetic results, not production guarantees.
+- The short report and dashboard generators exist. The generated JSON and HTML output directories are ignored by Git, so regenerate and retain the required output artifacts with the submission.
+- The metrics catalog covers the eight frozen batch checks. The pre-query classifier is an optional separate prototype and does not replace the required batch outputs.
+- The documented five-command workflow and alternate mapping fixture are reported as completed. Confirm actual individual time entries, page limits, and the oral walkthrough with both teammates.
 
 ## Next required milestone
 
-Resolve and retest the actor-deviation peer grouping and thresholds without tuning only to seed 42. Evaluate on held-out synthetic cases. Obtain the assigned dataset and log, inspect their schema and coverage, then run the current load and analysis pipeline on them. Reconcile the catalog with `metrics.yaml` and rehearse the new-file walkthrough.
+Generate and inspect the seed 42 findings, scorecard, and short report; preserve the seed 101 policy as held out. Confirm each teammate's time and contribution entries, check the roadmap and decision-log page limits, and rehearse loading unfamiliar same-format files with the documented field mapping.

@@ -12,7 +12,7 @@ Give this whole document to an AI assistant at the start of a session. It contai
 - Work in small, testable increments. After each module, show how to run it and what output to expect.
 - Never tune a threshold to the provided dataset. Every threshold is either a documented policy or computed from the data itself (see section 7).
 - Prefer fewer, well-proven metrics over many weak ones.
-- We currently have only the assignment text. The assignment refers to provided data and a new dataset and log at the walkthrough. Section 4 is a provisional input contract until we receive the files or explicit instructor guidance.
+- No fixed dataset or log was provided. Use generated synthetic data as the known-answer evaluation input. The walkthrough may provide unseen files with different problems; section 4 is the documented input contract the loader must accept or map.
 
 ---
 
@@ -43,7 +43,7 @@ Operational health (latency, index state, memory) is optional and **out of scope
 
 1. Source code with a README. Setup must take **5 commands or fewer**.
 2. Metrics catalog with a spec for every metric (Part A), ranked by importance, plus a list of metrics considered and rejected with reasons. Every claim about a database feature has a docs link.
-3. `findings.jsonl`, `scorecard.json` and a short human-readable report (plain HTML or CLI) for the provided data.
+3. `findings.jsonl`, `scorecard.json` and a short human-readable report (plain HTML or CLI) for the synthetic known-answer data; exercise the same pipeline on unseen walkthrough files when supplied.
 4. Results on our own test data: for each check, how many planted problems it caught, how many it missed, how many false alarms it raised (Part B).
 5. Roadmap, **2 pages max** (Part C).
 6. Decision log, **1 page max**: key choices, what we cut, where the AI got things wrong, who did what.
@@ -107,7 +107,7 @@ A short human-readable page generated **only from** `findings.jsonl` and `scorec
 
 ## 4. Gate 0: the input format (files not yet received)
 
-The assessment says to run on provided data and later on new files of the same format. We have not received those files, and the assessment does not say that synthetic data replaces them. Define a provisional schema for development and generate synthetic data with known answers. Before claiming the required provided-data results, inspect the real files or obtain explicit clarification that synthetic data is the assigned data. Record the actual source of every reported dataset in the decision log.
+No fixed dataset or access log was provided. Use generated synthetic data with a known answer key for development and the required caught, missed, and false-alarm evaluation. The walkthrough may provide unseen files in the same format with different problems; the loader must accept those paths and the tool must skip checks whose inputs are unavailable. Keep seed 101 held out until the policy is frozen, and record the synthetic data source and input assumptions in the decision log.
 
 ### 4.1 Assumed input schema (ASSUMPTION, working standard)
 
@@ -229,7 +229,7 @@ Plant three kinds of cases for each metric:
 2. **Subtle:** e.g. 3x normal volume, first-time collection access at normal hours, near-duplicates at similarity 0.985, norm slightly outside the MAD band.
 3. **Decoys:** odd but legitimate behavior that must **not** be flagged, e.g. a batch job that is always high-volume, a seasonal actor active only on month-end, a vector close to but below the duplicate threshold, a document that mentions an email-like pattern that fails validation.
 
-Develop on some seeds, and report final results on **held-out seeds never used for development**. For each check output a table: planted count, caught, missed, false alarms, precision, recall (as counts, not just rates). Use at least one generated dataset that differs structurally from the provided data (different actor counts, volumes, collections), to demonstrate generalization.
+Develop on some seeds, and report final results on **held-out seeds never used for development**. For each check output a table: planted count, caught, missed, false alarms, precision, recall (as counts, not just rates). Use at least one generated dataset that differs structurally from the main development fixture (different actor counts, volumes, collections), to demonstrate generalization.
 
 ### D11. Stack and commands
 Python CLI. SQL does counts, nulls, exact duplicates, sizes. numpy and pandas do vector math and statistics. HTML report via a simple template.
@@ -333,7 +333,7 @@ Start by (1) confirming you understood sections 1, 5 and 7 in your own words, in
 
 These details affect correctness and must be recorded before their dependent modules are built:
 
-1. **Dataset source and file format:** obtain the assigned files or explicit instructor confirmation that self-generated data fulfills deliverable 3. Map actual fields to the canonical schema.
+1. **Dataset source and file format:** document the synthetic generator and canonical file schema. During the walkthrough, inspect the unseen files and map their fields to the canonical schema.
 2. **Collection boundary and dimensions:** state how source collections map to PostgreSQL tables or rows, and where each collection's expected vector dimension comes from.
 3. **Near-duplicate budget:** choose a fixture size that completes an exact comparison in the available time. Record the measured runtime and how approximate candidates would be checked for missed pairs.
 4. **Behavior score formula:** define transforms, weights, missing-feature handling, peer grouping, and the minimum baseline support. Confirm severity bands only after this formula exists.

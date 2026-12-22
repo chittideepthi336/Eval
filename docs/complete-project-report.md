@@ -1,6 +1,6 @@
 # Team A pgvector analytics: consolidated project report
 
-**Team:** Rahul and Deepti · **Status:** implementation and synthetic evaluation complete; instructor data pending · **Updated:** 2026-12-22
+**Team:** Rahul and Deepti · **Status:** implementation and synthetic evaluation complete; unseen walkthrough input pending · **Updated:** 2026-12-22
 
 ## 1. Problem and objective
 
@@ -56,7 +56,7 @@ The Python unit suite passed **35 tests** at the latest local check. A clean loc
 
 ## 6. Run and outputs
 
-With Python and Docker Desktop available, set `PGVECTOR_DB_PASSWORD` locally and keep it out of Git. From a fresh checkout, the [README's five commands](../README.md#five-commands-from-a-fresh-checkout) create a virtual environment, install dependencies, start Compose, load the paths, and analyze. The fifth command also writes both HTML views. The loader accepts new paths without code edits; use `--mapping` when the supplied field names differ. The instructor's unseen files must be inspected for semantic differences, optional fields, source lineage, and log coverage before using them for final assigned-data results.
+With Python and Docker Desktop available, set `PGVECTOR_DB_PASSWORD` locally and keep it out of Git. From a fresh checkout, the [README's five commands](../README.md#five-commands-from-a-fresh-checkout) create a virtual environment, install dependencies, start Compose, load the paths, and analyze. The fifth command also writes both HTML views. The loader accepts new paths without code edits; use `--mapping` when the walkthrough files' field names differ. Inspect those unseen files for semantic differences, optional fields, source lineage, and log coverage before interpreting their results.
 
 ## 7. Portability and decisions
 
@@ -66,7 +66,7 @@ The [decision log](decision-log.md) records scope cuts, AI corrections, behavior
 
 ## 8. What remains for final submission
 
-1. Obtain the instructor's dataset and query log, confirm their format and coverage, then generate and inspect **assigned-data** findings, scorecard, and report. Synthetic results do not substitute for them without instructor approval.
+1. Generate and inspect the seed 42 findings, scorecard, and report for the required known-answer evidence. During the walkthrough, inspect the unseen files, confirm their format and coverage, and run the same pipeline with a field mapping if needed.
 2. Rahul and Deepti should confirm actual contributions and enter their own work durations in the [time record](time-record.md). The tool has not attributed hours to either student.
 3. Check the roadmap's two-page and decision log's one-page exported versions, then rehearse the [20-minute walkthrough](walkthrough.md) and unfamiliar-file load.
 
