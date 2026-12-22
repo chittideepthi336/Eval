@@ -157,6 +157,7 @@ def _read_specs(path):
         for key in ("count_direction", "operation_share_direction"):
             if params[key] not in ("positive", "absolute"):
                 raise ValueError
+        number(params["min_operation_share_events"], 1, integer=True)
         for key in ("own", "peer"):
             number(params["reference_weights"][key], 0, 1)
             if params["reference_weights"][key] == 0:

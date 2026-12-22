@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 from vdbanalytics.analyze import _read_specs
 from vdbanalytics.inputs import InputError
-from vdbanalytics.usage import Day, LogCoverage, _actor_days, read_coverage, usage_behavior
+from vdbanalytics.usage import Day, LogCoverage, _actor_days, _daily_score, read_coverage, usage_behavior
 
 
 SPEC = Path(__file__).resolve().parents[1] / "metrics.yaml"
@@ -32,16 +32,16 @@ class UsageTests(unittest.TestCase):
         days = defaultdict(dict)
         for offset in range(5):
             for actor in ("a", "p", "q"):
-                day, bucket = activity(offset, 1)
+                day, bucket = activity(offset, 1, actor_type="user")
                 days[day]["observed_actor", actor] = bucket
-        day, spike = activity(5, 40, "extra", hour=4)
+        day, spike = activity(5, 40, "extra", actor_type="user", hour=4)
         days[day]["observed_actor", "a"] = spike
-        days[day]["observed_actor", "new"] = activity(5, 1, returned=None)[1]
+        days[day]["observed_actor", "new"] = activity(5, 1, actor_type="user", returned=None)[1]
         days[day]["observed_actor", "unknown"] = activity(5, 1, actor_type=None)[1]
         days[day]["end_user", "a"] = activity(5, 1, actor_type="user")[1]
         # A same-day peer spike and a later one cannot enter a baseline for the target day.
-        days[day]["observed_actor", "p"] = activity(5, 50)[1]
-        future, later = activity(6, 100)
+        days[day]["observed_actor", "p"] = activity(5, 50, actor_type="user")[1]
+        future, later = activity(6, 100, actor_type="user")
         days[future]["observed_actor", "q"] = later
         coverage = LogCoverage(START, START + timedelta(days=8), True, True, frozenset({"main", "extra"}))
         exposure = {"actors": [{"actor": "a", "attribution": "observed_actor",
@@ -69,6 +69,51 @@ class UsageTests(unittest.TestCase):
                          {"max_daily_score": 10.0, "flagged_days": 1, "sensitive_exposure_count": 3})
         self.assertEqual(ranking[0]["actor"], "a")
         self.assertTrue(any(f["finding_id"].startswith("UB-") for f in findings))
+
+    def test_service_accounts_wait_for_own_history_and_ignore_available_peers(self):
+        days = defaultdict(dict)
+        for offset in range(6):
+            for name, volume in (("batch", 30), ("service-a", 1), ("service-b", 1)):
+                day, bucket = activity(offset, volume)
+                days[day]["observed_actor", name] = bucket
+        day, _ = activity(5, 1)
+        days[day]["observed_actor", "new-service"] = activity(5, 1)[1]
+        daily, _, _ = _actor_days(days, self.behavior, None, {}, [], None)
+        final = {d["actor"]: d for d in daily if d["date"] == day.isoformat()}
+        self.assertEqual(final["batch"]["score"], 0)
+        self.assertEqual(set(final["batch"]["contributions"]["query_count"]["references"]), {"own"})
+        self.assertIsNone(final["new-service"]["score"])
+
+    def test_first_collection_on_covered_history_triggers_low_severity(self):
+        days = {}
+        for offset in range(6):
+            day, bucket = activity(offset, 1, "new" if offset == 5 else "main", actor_type="user")
+            days[day] = {("observed_actor", "user"): bucket}
+        window = LogCoverage(START, START + timedelta(days=7), True, True, frozenset({"main", "new"}))
+        for coverage, expected in [(window, "low"), (None, None)]:
+            with self.subTest(coverage=coverage):
+                daily, _, _ = _actor_days(days, self.behavior, coverage, {}, [], None)
+                self.assertEqual(daily[-1]["severity"], expected)
+
+    def test_operation_share_gate_applies_to_current_own_and_peer_days(self):
+        history, peers = [], []
+        for offset in range(6):
+            day, bucket = activity(offset, 19 if offset == 0 else 20)
+            values = bucket.features()
+            history.append((day, values, bucket))
+            peers.append((("observed_actor", f"peer-{offset % 2}"), (values, bucket)))
+        day, low = activity(6, 19)
+        values, result = _daily_score(low, day, history, peers, self.behavior, None)
+        self.assertEqual(values["operation_share.query"], 1)
+        self.assertNotIn("operation_share.query", result["contributions"])
+        self.assertIn("query_count", result["contributions"])
+
+        day, boundary = activity(6, 20)
+        _, result = _daily_score(boundary, day, history, peers, self.behavior, None)
+        refs = result["contributions"]["operation_share.query"]["references"]
+        self.assertEqual(refs["own"]["days"], 5)
+        self.assertEqual(refs["peer"]["days"], 5)
+        self.assertEqual(result["contributions"]["query_count"]["references"]["own"]["days"], 6)
 
     def test_unused_requires_coverage_and_classifies_levels_independently(self):
         old, late = START - timedelta(days=1), START + timedelta(hours=1)

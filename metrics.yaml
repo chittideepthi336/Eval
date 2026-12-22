@@ -273,9 +273,10 @@ metrics:
       method: >-
         Use only earlier observed days for the actor and earlier days from other actors in the
         same peer group. Classify peers using explicit types or a configured service-account
-        list. Keep unknown actors in their own group. When end users are available, score them
-        separately from the service account. Use peers when own history is thin, with lower
-        confidence. Report insufficient baseline when neither reference is supported.
+        list. Keep unknown actors in their own group. Service accounts use their own history
+        only because their jobs can have different operation mixes and schedules. Score end users
+        separately from service accounts. For other actors with thin own history, use supported
+        peers with lower confidence. Report insufficient baseline when no reference is supported.
       min_own_days: 5
       min_peer_actor_days: 5
       min_distinct_peers: 2
@@ -287,6 +288,7 @@ metrics:
       median_floor_fraction: 0.1
       count_direction: positive
       operation_share_direction: absolute
+      min_operation_share_events: 20
       absolute_mad_floors:
         query_count: 1
         active_hour_count: 1
@@ -298,7 +300,7 @@ metrics:
         query_count: Queries per actor-day
         active_hour_count: Distinct observed UTC hours
         distinct_collection_count: Distinct collections touched per actor-day
-        operation_share: Share of each operation among actor-day events
+        operation_share: Share of each operation among actor-day events. Scoring requires the configured minimum event count on the current day and each reference day.
         total_records_returned: Sum over query events with complete count coverage that day
         records_returned_per_query: Total returned divided by query count with complete count coverage
       special_features:
@@ -309,8 +311,9 @@ metrics:
           method: >-
             Give the configured score if an actor touches any collection absent from its own
             earlier access history and earlier coverage is sufficient. Record the collection and
-            supporting events. Omit this feature when coverage is insufficient.
-          score_if_observed: 2
+            supporting events. A new collection after established covered history warrants a
+            low-severity review on its own. Omit this feature when coverage is insufficient.
+          score_if_observed: 3
       collection_context:
         event_count_mad_floor: 1
         distinct_actor_count_mad_floor: 1

@@ -104,9 +104,15 @@ def _numeric(value, history, floor, params, direction):
                 clip["min"], abs(z) if direction == "absolute" else z))}
 
 
-def _references(own, peers, policy, field=None):
-    own = [day for day in own if field is None or field in day[0]]
-    peers = [(key, day) for key, day in peers if field is None or field in day[0]]
+def _references(own, peers, policy, field=None, min_events=0):
+    def eligible(day):
+        values, bucket = day
+        return (field is None or field in values) and (
+            not min_events or bucket.operations.total() >= min_events
+        )
+
+    own = [day for day in own if eligible(day)]
+    peers = [(key, day) for key, day in peers if eligible(day)]
     distinct = len({key for key, _ in peers})
     refs = {}
     if len(own) >= policy["min_own_days"]:
@@ -129,10 +135,13 @@ def _daily_score(bucket, day, history, peer_days, spec, coverage):
     contributions = {}
     for feature, value in values.items():
         base = feature.split(".", 1)[0]
+        min_events = params["min_operation_share_events"] if base == "operation_share" else 0
+        if min_events and bucket.operations.total() < min_events:
+            continue
         direction = (params["operation_share_direction"] if base == "operation_share"
                      else params["count_direction"])
         refs = {}
-        for name, (days, distinct) in _references(own, peer_days, policy, feature).items():
+        for name, (days, distinct) in _references(own, peer_days, policy, feature, min_events).items():
             refs[name] = {
                 **_numeric(value, [prior[feature] for prior, _ in days],
                            params["absolute_mad_floors"][base], params, direction),
@@ -239,7 +248,9 @@ def _actor_days(days, spec, coverage, exposure, findings, unavailable):
                 values, info = bucket.features(), {"score": None, "contributions": {},
                                                   "status": "unavailable", "reason": unavailable}
             else:
-                peers = [(other, prior) for other, prior in pools[group] if other != key]
+                peers = [] if actor_type == "service" else [
+                    (other, prior) for other, prior in pools[group] if other != key
+                ]
                 values, info = _daily_score(bucket, day, history[key], peers, spec, coverage)
             reasons = _reasons(info["contributions"])
             entry = {"actor": actor, "attribution": view, "actor_type": actor_type,
